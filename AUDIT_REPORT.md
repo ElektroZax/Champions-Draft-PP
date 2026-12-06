@@ -10,15 +10,20 @@ This archive is based on the previously refined project and adds the following f
 - Player profile pages at `/players` and `/players/[id]`.
 - In-app chat at `/chat`, with authenticated server API, 500-character cap, five messages per ten seconds per player, event pause support and admin/system message styling.
 - Auction presentation displays both generated clues.
+- Persistent chat dock is mounted in the authenticated app shell and remains available across page navigation; chat uses authenticated 1.5-second polling to avoid making private messages publicly readable.
+- Main navigation is available as a persistent quick-navigation bar.
+- Auction state uses Supabase Realtime through a narrowly scoped public-safe event table, with a 10-second safety refresh. The browser never subscribes to raw auction or Pokémon tables.
+- Admin control room includes a confirmed Force Stop Auction action. A server-only SQL RPC closes and settles through the same atomic settlement function as the cron, and writes an audit log.
 
 ## Deployment steps
 
 1. Commit and deploy the source.
 2. Apply `supabase/migrations/0004_public_players_and_chat.sql` after migrations 0001–0003.
-3. In the project directory run `npm install`.
-4. Set `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the local PowerShell session.
-5. Run `npm run import:pokemon` first (dry run), review the number and tier distribution, then run `npm run import:pokemon -- --apply`.
-6. Run `supabase/verify_pokemon_pool.sql` in Supabase SQL Editor. Require at least 60 ready-and-available Pokémon before starting auctions.
+3. Apply `supabase/migrations/0005_realtime_and_admin_force_stop.sql` after migration 0004.
+4. In the project directory run `npm install`.
+5. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) and `SUPABASE_SERVICE_ROLE_KEY` in the local PowerShell session.
+6. Run `npm run import:pokemon` first (dry run), review the number and tier distribution, then run `npm run import:pokemon -- --apply`.
+7. Run `supabase/verify_pokemon_pool.sql` in Supabase SQL Editor. Require at least 60 ready-and-available Pokémon before starting auctions.
 
 ## Verification caveats
 

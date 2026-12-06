@@ -45,6 +45,8 @@ Run it separately for `SESSION_SECRET` and `CRON_SECRET`.
    - `supabase/migrations/0001_schema.sql`
    - `supabase/migrations/0002_public_auction_and_clues.sql`
    - `supabase/migrations/0003_server_role_permissions.sql`
+   - `supabase/migrations/0004_public_players_and_chat.sql`
+   - `supabase/migrations/0005_realtime_and_admin_force_stop.sql`
 4. Seed the first admin from the project directory. The script reads `.env.local`:
 
 ```powershell
@@ -84,7 +86,7 @@ After changing environment variables, redeploy the production deployment. Enviro
 
 The database `settle_expired_auctions()` function is designed to be idempotent and uses row locking. The included Vercel cron is only a once-per-minute fallback and **cannot** meet a 10-second auction close. If Supabase `pg_cron` is already running the settlement function every second, avoid configuring another duplicate high-frequency worker unless you intentionally want both. Confirm the job's run history and monitor failures.
 
-The current `place_bid` procedure sets the expiry timestamp to 10 seconds after each accepted bid. The UI derives the timer from that database timestamp. Real-world timing still depends on scheduler latency; no hosted cron should be described as hard real-time.
+The current `place_bid` procedure sets the expiry timestamp to 10 seconds after each accepted bid (3-second inactivity window followed by a 7-second closing countdown). The UI derives the timer from that database timestamp. Real-world timing still depends on scheduler latency; no hosted cron should be described as hard real-time.
 
 ## Available checks
 
@@ -125,3 +127,10 @@ Apply `supabase/migrations/0004_public_players_and_chat.sql` after migrations 00
 The `/chat` page uses authenticated server routes, polls for new messages, respects `event_settings.chat_paused`, limits player messages to five per ten seconds and caps messages at 500 characters. Admin/system messages are visually distinguished.
 
 After applying migration 0004 and running the importer with `--apply`, run `supabase/verify_pokemon_pool.sql` in the Supabase SQL Editor to verify the pool count, auction-ready count and tier distribution. Do not start the first auction until `ready_and_available` is at least 60.
+
+
+## Live interface updates and admin controls
+
+Apply migration `0005_realtime_and_admin_force_stop.sql` after migrations `0001`–`0004`. It creates a narrowly scoped, safe Realtime event table for auction updates; it does not publish raw auction, player, roster, held-item, or chat tables. Auction clients subscribe to the safe event table, with a low-frequency refresh as a fallback if Realtime disconnects. Chat uses authenticated server polling so unauthenticated visitors cannot read player chat. The authenticated app shell keeps chat available as a persistent dock and provides quick navigation across the main event pages.
+
+The admin control room includes **Force stop auction**. After confirmation, the server calls `admin_force_stop_auction`, which verifies the admin role, closes the active auction immediately, and invokes the same atomic settlement routine used by the scheduler. The highest valid bidder wins; an auction with no bids is marked skipped/unsold. The operation is recorded in the admin audit log.

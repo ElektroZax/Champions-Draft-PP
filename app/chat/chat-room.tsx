@@ -2,7 +2,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 type ChatMessage = { id: string; username_snapshot: string; message: string; message_type: 'player'|'system'|'admin'; created_at: string };
-export default function ChatRoom({ username, role }: { username: string; role: string }) {
+export default function ChatRoom({ username, role, compact = false }: { username: string; role: string; compact?: boolean }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState('');
   const [paused, setPaused] = useState(false);
@@ -17,7 +17,12 @@ export default function ChatRoom({ username, role }: { username: string; role: s
       setMessages(data.messages || []); setPaused(!!data.paused);
     } catch (e) { setError(e instanceof Error ? e.message : 'Chat unavailable.'); }
   }, []);
-  useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 2500); return () => window.clearInterval(timer); }, [load]);
+  useEffect(() => {
+    void load();
+    // Authenticated server polling keeps chat private to approved app sessions.
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 1500);
+    return () => window.clearInterval(timer);
+  }, [load]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length]);
   async function submit(e: FormEvent) {
     e.preventDefault(); const message = text.trim(); if (!message || busy) return;
@@ -26,12 +31,12 @@ export default function ChatRoom({ username, role }: { username: string; role: s
       const response = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Message could not be sent.');
-      setText(''); await load();
+      setText(''); if (data.message) setMessages(current => [...current.filter(item => item.id !== data.message.id), data.message].slice(-100));
     } catch (e) { setError(e instanceof Error ? e.message : 'Message could not be sent.'); }
     finally { setBusy(false); }
   }
-  return <div className="panel mt-6 overflow-hidden"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><div className="font-bold">Event chat</div><p className="muted text-xs">Signed in as {username}</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${paused ? 'bg-amber-400/10 text-amber-300' : 'bg-emerald-400/10 text-emerald-300'}`}>{paused ? 'PAUSED' : 'LIVE'}</span></div>
-    <div className="h-[min(60vh,620px)] space-y-3 overflow-y-auto p-5">{messages.map(m => <div key={m.id} className={`max-w-[90%] ${m.message_type === 'system' ? 'mx-auto text-center' : ''}`}><div className={`rounded-xl px-4 py-3 ${m.message_type === 'system' ? 'inline-block border border-line bg-[#0b1422] text-xs text-slate-400' : m.message_type === 'admin' ? 'border border-cyan/20 bg-cyan/5' : 'border border-line bg-[#0b1422]'}`}>
+  return <div className={`panel ${compact ? 'm-0 rounded-none border-0' : 'mt-6'} overflow-hidden`}><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><div className="font-bold">Event chat</div><p className="muted text-xs">Signed in as {username}</p></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${paused ? 'bg-amber-400/10 text-amber-300' : 'bg-emerald-400/10 text-emerald-300'}`}>{paused ? 'PAUSED' : 'LIVE'}</span></div>
+    <div className={`${compact ? 'h-[45vh]' : 'h-[min(60vh,620px)]'} space-y-3 overflow-y-auto p-5`}>{messages.map(m => <div key={m.id} className={`max-w-[90%] ${m.message_type === 'system' ? 'mx-auto text-center' : ''}`}><div className={`rounded-xl px-4 py-3 ${m.message_type === 'system' ? 'inline-block border border-line bg-[#0b1422] text-xs text-slate-400' : m.message_type === 'admin' ? 'border border-cyan/20 bg-cyan/5' : 'border border-line bg-[#0b1422]'}`}>
       {m.message_type !== 'system' && <div className={`mb-1 text-xs font-bold ${m.message_type === 'admin' ? 'text-cyan' : 'text-slate-300'}`}>{m.username_snapshot}{m.message_type === 'admin' ? ' · ADMIN' : ''}</div>}
       <p className="whitespace-pre-wrap break-words text-sm leading-6">{m.message}</p>
       {m.message_type !== 'system' && <div className="muted mt-1 text-[10px]">{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>}
