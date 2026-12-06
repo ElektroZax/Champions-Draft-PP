@@ -104,3 +104,24 @@ Run all three in a network-enabled environment after installing dependencies. A 
 - Use a unique admin password and rotate it after initial setup.
 - Keep database backups enabled.
 - Add distributed rate limiting before opening public registration, bidding, or chat to an unrestricted audience.
+
+
+## Gen 9 AG Pokémon pool import
+
+Install dependencies, set `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in your local PowerShell session, then run:
+
+```powershell
+npm install
+npm run import:pokemon       # dry run: prints count and tier distribution
+npm run import:pokemon -- --apply  # upserts the pool into Supabase
+```
+
+The importer reads Pokémon Showdown's Gen 9 Dex, filters out nonstandard/battle-only/Mega/Primal/Gigantamax entries, and calculates power as the sum of HP, Attack, Defense, Special Attack, Special Defense and Speed. The five tiers are quintile buckets over distinct BST values; identical BSTs always receive the same tier. Each entry receives two auto-generated factual clues (highest two base stats and designated ability), a type clue, and `hint_approved=true`. Review the preview before applying. The source package is Pokémon Showdown (`pokemon-showdown`, MIT-licensed); its data changes over time, so record the import date for the event.
+
+## Public player profiles and chat
+
+Apply `supabase/migrations/0004_public_players_and_chat.sql` after migrations 0001–0003. It creates server-only safe projections for the approved player directory and public rosters. Other players can see usernames, credits, roster species, types, power, tiers and purchase prices, but never held-item IDs or names. A signed-in approved player can open `/players` and `/players/<player-id>`.
+
+The `/chat` page uses authenticated server routes, polls for new messages, respects `event_settings.chat_paused`, limits player messages to five per ten seconds and caps messages at 500 characters. Admin/system messages are visually distinguished.
+
+After applying migration 0004 and running the importer with `--apply`, run `supabase/verify_pokemon_pool.sql` in the Supabase SQL Editor to verify the pool count, auction-ready count and tier distribution. Do not start the first auction until `ready_and_available` is at least 60.
