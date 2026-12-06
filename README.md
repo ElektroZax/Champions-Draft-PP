@@ -1,61 +1,106 @@
 # CobbleAsia Champion's Draft
 
-Next.js + TypeScript + Tailwind + Supabase foundation for the CobbleAsia Pokémon auction event.
+Next.js App Router + TypeScript + Tailwind + Supabase foundation for the CobbleAsia Pokémon auction event.
 
-## Important implementation status
+This repository is an improved, security-hardened revision of the supplied archive. It is **not certified as a complete production event system**: the required external Supabase project, real catalogue, migration execution, and live deployment tests cannot be performed from this source package alone. See `AUDIT_REPORT.md` for the exact scope and remaining work.
 
-This repository is a working foundation, not yet a production-complete delivery of every requirement in the master specification. Implemented here: dark responsive event landing page, username/password registration and login, hashed credentials, opaque HTTP-only session cookie, first-login password-change flow, role guards, database schema, server-side admin approval/start-auction RPCs, transactional bid and settlement RPCs, item-purchase and Pokémon-sale RPCs, leaderboard view, basic admin operations, roster display, and Poképaste text export.
+## Requirements
 
-Still required before production/event use: finish all admin management workflows (approve/reject/kick/restore, credits, roster edits, auction pause/resume/manual close and pool editor), build interactive bidding UI and realtime subscriptions, exact 3s idle + 7s countdown presentation and sub-minute autonomous settlement infrastructure, full ten-quest evaluation/reward-cap/tie engine and seeded definitions, legal Gen 9 AG catalogue import using the actual Showdown validator, held-item management UI, chat send/pause/retention UI and rate limiting, complete audit coverage, security hardening/RLS policy review, and automated integration/concurrency tests. Do not run a live event until these are completed and tested.
+- Node.js 20.11+
+- A Supabase project
+- A Vercel project (or another Node.js host)
+- A trusted scheduler capable of invoking auction settlement more frequently than once per minute if the event uses 10-second auction expiry
 
-## Prerequisites
+## Environment variables
 
-- Node.js 20+
-- Supabase project with PostgreSQL
-- Vercel project for hosting
-- For exact auction close timing: a persistent worker or scheduler capable of invoking the settlement endpoint at sub-minute intervals. Vercel Cron is configured here at one-minute intervals as a fallback, so it may settle up to roughly one minute late. It does not satisfy the exact 7-second close requirement by itself.
+Create `.env.local` locally. Do not commit it.
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | If browser Supabase client is used | Public anon/publishable key; designed to be public |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Legacy `service_role` key or supported Supabase server secret; server only |
+| `SESSION_SECRET` | Yes | Random secret, at least 32 characters, used to sign session-token hashes |
+| `APP_ORIGIN` | Yes in production | Exact site origin, e.g. `https://your-domain.vercel.app` |
+| `CRON_SECRET` | Yes for cron endpoint | Separate random secret for settlement endpoint |
+| `ADMIN_USERNAME` | Optional | Initial admin username, defaults to `admin` |
+| `ADMIN_INITIAL_PASSWORD` | Seed only | Set temporarily in local `.env.local` or shell; never commit |
+| `SHOWDOWN_REPO_URL` | Optional | Reference URL for catalogue tooling |
+
+`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are public values. **Never** prefix the service-role key with `NEXT_PUBLIC_`. The app's server database client intentionally reads only `SUPABASE_SERVICE_ROLE_KEY` and validates the legacy JWT role claim when applicable. It accepts `SUPABASE_URL` as a fallback for the URL, but the browser-facing URL should remain `NEXT_PUBLIC_SUPABASE_URL`.
+
+Generate independent secrets locally:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+Run it separately for `SESSION_SECRET` and `CRON_SECRET`.
 
 ## Local setup
 
-1. `npm install`
-2. Copy `.env.example` to `.env.local` and fill in Supabase URL, anon key, service-role key, APP_ORIGIN, CRON_SECRET and SESSION_SECRET.
-3. Apply `supabase/migrations/0001_schema.sql` in the Supabase SQL editor or with Supabase CLI migrations.
-4. Seed the initial admin: `ADMIN_INITIAL_PASSWORD=... npm run seed:admin`. The default requested password is `atom173`; set it only in the local shell/secret manager, never commit it. The seed marks the admin as requiring a password change.
-5. `npm run dev`
+1. Install dependencies: `npm install`.
+2. Copy `.env.example` to `.env.local` and fill in the values above.
+3. Apply SQL migrations in this exact order in Supabase SQL Editor:
+   - `supabase/migrations/0001_schema.sql`
+   - `supabase/migrations/0002_public_auction_and_clues.sql`
+   - `supabase/migrations/0003_server_role_permissions.sql`
+4. Seed the first admin from the project directory. The script reads `.env.local`:
 
-## Vercel
+```powershell
+$env:ADMIN_USERNAME="admin"
+$env:ADMIN_INITIAL_PASSWORD="ChooseAUniqueStrongPassword123"
+npm run seed:admin
+Remove-Item Env:ADMIN_INITIAL_PASSWORD
+```
 
-Import the repository, set all environment variables from `.env.example` plus `SESSION_SECRET`, deploy, and set `APP_ORIGIN` to the production origin. The `vercel.json` cron requires a Vercel plan that supports the configured cron schedule. For reliable 10-second auction expiry, configure an external scheduler/worker to call `GET /api/cron/settle` with `Authorization: Bearer $CRON_SECRET` frequently (ideally every second). The endpoint is idempotent because settlement locks auction rows and changes status atomically.
+Use a unique password, not a sample password. The seed script refuses to overwrite an existing username and marks the admin as requiring a password change.
+5. Start the app: `npm run dev`.
 
-## Security notes
+## Vercel setup
 
-- Never expose `SUPABASE_SERVICE_ROLE_KEY` to client code.
-- All sensitive writes must use authenticated server actions and SECURITY DEFINER RPCs; keep the service role only in server runtime.
-- Review and tighten every RLS policy before launch. This foundation uses server-side service-role access for privileged operations; browser clients should not receive write access to economy tables.
-- Configure Supabase backups/PITR appropriate to event value and export periodic database backups.
-- Add distributed rate limiting (for example Upstash Redis) before public registration/chat/bidding.
+Set the following for **Production** (and Preview/Development if needed):
 
-## Database and auction semantics
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SESSION_SECRET`
+- `APP_ORIGIN` (exact production origin, without a trailing path)
+- `CRON_SECRET`
 
-`place_bid` locks the player and auction rows, checks eligibility, credits, roster capacity and bid increment, and updates `closes_at` to 10 seconds after the latest valid bid (3 seconds inactivity + 7 seconds closing window). `settle_expired_auctions` locks expired active auctions with `SKIP LOCKED`, applies debit/roster/transaction/reveal in one transaction, and marks no-bid auctions skipped. A unique partial index prevents more than one active/paused auction.
+The Supabase URL and service-role key must belong to the same project. The legacy key's JWT role must be `service_role`. The server client now fails with a clear startup error if it detects a different legacy JWT role. Vercel's Supabase integration may create additional variables; those are harmless, but they do not replace the exact names read by this code.
 
-The quest and Showdown catalogue tables are present, but catalogue data and the quest evaluator must be imported/implemented before the event.
+After changing environment variables, redeploy the production deployment. Environment changes do not alter an already-built deployment.
 
+## Login and registration diagnostics
 
-## Audit update (2026-12-06)
+- Registration creates a `pending` player. An admin must approve the account before login succeeds.
+- Login and registration now redirect back with safe, user-readable error messages instead of surfacing raw Zod or database exceptions as a generic Next.js 500 page.
+- Server logs include the Supabase error code/message/details/hint for database failures. They never log passwords, password hashes, cookies, or API keys.
+- If a database request returns 403, verify that migration `0003_server_role_permissions.sql` has been applied and that the Vercel `SUPABASE_SERVICE_ROLE_KEY` is the correct service-role key from the same project.
+- Do not create public `SELECT` or `INSERT` policies on `players`. It contains password hashes. Browser roles are denied access to sensitive base tables; server operations use the service-role key.
 
-The follow-up specification was compared against the supplied source archive. The existing archive is a partial foundation, not a complete implementation. In particular, it does not contain a quest evaluator, Showdown catalogue importer, functioning chat page, full admin controls, or automated business-logic tests.
+## Auction settlement
 
-Changes in this revision:
-- Added migration `0002_public_auction_and_clues.sql` with a player-safe auction view. It exposes exactly one approved type clue and one approved descriptive hint while hiding species, exact BST/power, second type and Showdown identifier until the auction is settled.
-- Added `/auction` with bid controls, current bid, bidder, credits, timer display and result reveal.
-- Added `/api/auction/state`, which returns only the safe auction projection.
-- Updated the dashboard to use the safe view instead of attempting to select private Pokémon identity fields.
-- Updated the auction-start RPC to require a non-empty approved hint and a valid selected type clue.
+The database `settle_expired_auctions()` function is designed to be idempotent and uses row locking. The included Vercel cron is only a once-per-minute fallback and **cannot** meet a 10-second auction close. If Supabase `pg_cron` is already running the settlement function every second, avoid configuring another duplicate high-frequency worker unless you intentionally want both. Confirm the job's run history and monitor failures.
 
-Important caveats:
-- The current `0001_schema.sql` is the original schema and still contains legacy two-hint fields. Migration 0002 adds the one-hint event fields and the safe player projection; apply migrations in order.
-- Existing `place_bid` sets `closes_at = now() + 10 seconds`, representing 3 seconds of inactivity plus 7 seconds of closing countdown. The UI labels the first three seconds as inactivity and the remaining seven as closing.
-- The existing Vercel cron runs at one-minute granularity. That cannot satisfy exact autonomous 10-second expiry. Use an external scheduler/worker that calls the protected settlement endpoint at least once per second, or move settlement to a persistent worker. The database function remains idempotent.
-- The browser subscribes to auction row changes and also refreshes state every four seconds as a recovery fallback. The countdown itself is derived from the database timestamp.
-- The application is still not production complete. Quest evaluation, legal Showdown catalogue ingestion/validation, held-item purchase UI, full admin management, chat, distributed rate limiting, and automated concurrency/security integration tests remain outstanding.
+The current `place_bid` procedure sets the expiry timestamp to 10 seconds after each accepted bid. The UI derives the timer from that database timestamp. Real-world timing still depends on scheduler latency; no hosted cron should be described as hard real-time.
+
+## Available checks
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+Run all three in a network-enabled environment after installing dependencies. A successful local build does not replace applying migrations to a staging Supabase project and testing real login, registration, approvals, concurrent bidding, and settlement.
+
+## Security reminders
+
+- Never commit `.env.local`.
+- Never expose `SUPABASE_SERVICE_ROLE_KEY` to browser code.
+- Do not share secrets in screenshots or chat.
+- Use a unique admin password and rotate it after initial setup.
+- Keep database backups enabled.
+- Add distributed rate limiting before opening public registration, bidding, or chat to an unrestricted audience.
