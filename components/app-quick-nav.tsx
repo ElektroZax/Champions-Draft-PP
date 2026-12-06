@@ -1,12 +1,18 @@
 'use client';
 
 const links = [
-  ['Home', '/dashboard'], ['Auction', '/auction'], ['My roster', '/roster'],
-  ['Players', '/players'], ['Quests', '/quests'], ['Rankings', '/leaderboard'],
+  ['⌂', 'Dashboard', '/dashboard'], ['⚔', 'Auction arena', '/auction'], ['◈', 'My roster', '/roster'],
+  ['♟', 'All players', '/players'], ['✦', 'Quest board', '/quests'], ['▤', 'Rankings', '/leaderboard'],
 ];
+
 export default function AppQuickNav({ isAdmin }: { isAdmin: boolean }) {
-  return <nav aria-label="Main navigation" className="fixed bottom-4 left-4 z-[90] flex max-w-[calc(100vw-13rem)] items-center gap-1 overflow-x-auto rounded-xl border border-line bg-[#0b1422]/95 p-1.5 shadow-xl shadow-black/40 backdrop-blur">
-    {links.map(([label, href]) => <a key={href} href={href} className="shrink-0 rounded-lg px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-cyan/10 hover:text-cyan">{label}</a>)}
-    {isAdmin && <a href="/admin" className="shrink-0 rounded-lg border border-cyan/20 bg-cyan/10 px-3 py-2 text-xs font-bold text-cyan">Admin</a>}
-  </nav>;
+  return <aside className="app-nav-sidebar">
+    <a href="/dashboard" className="app-brand"><span className="app-brand-mark">CA</span><span><b>COBBLEASIA</b><small>CHAMPION’S DRAFT</small></span></a>
+    <div className="app-nav-label">EVENT MENU</div>
+    <nav aria-label="Main navigation" className="app-nav-links">
+      {links.map(([icon, label, href]) => <a key={href} href={href}><span className="app-nav-icon">{icon}</span><span>{label}</span></a>)}
+      {isAdmin && <><div className="app-nav-label app-nav-admin-label">MANAGEMENT</div><a className="app-admin-link" href="/admin"><span className="app-nav-icon">⚙</span><span>Admin control</span></a></>}
+    </nav>
+    <div className="app-nav-footer"><span className="app-status-dot"/> EVENT CONNECTION ACTIVE</div>
+  </aside>;
 }

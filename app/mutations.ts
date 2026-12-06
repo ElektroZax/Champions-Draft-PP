@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { compare, hash } from 'bcryptjs';
 import { adminDb } from '@/lib/supabase-admin';
 import { createSession, destroySession, requireAdmin, requireUser } from '@/lib/auth';
@@ -144,4 +145,19 @@ export async function changePasswordAction(form: FormData) {
   }
 
   redirect('/dashboard');
+}
+
+
+export async function sellPokemonAction(form: FormData) {
+  const user = await requireUser();
+  if (user.role !== 'player') throw new Error('Only players can sell roster Pokémon.');
+  const rosterId = String(form.get('rosterId') ?? '');
+  if (!/^[0-9a-f-]{36}$/i.test(rosterId)) throw new Error('Invalid roster entry.');
+  const { data, error } = await adminDb.rpc('sell_pokemon', { p_player_id: user.id, p_roster_id: rosterId });
+  if (error) throw new Error(error.message || 'Unable to sell Pokémon.');
+  revalidatePath('/roster');
+  revalidatePath('/dashboard');
+  revalidatePath('/players');
+  revalidatePath('/quests');
+  return data;
 }

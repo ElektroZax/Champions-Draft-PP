@@ -7,5 +7,5 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: "Champion's Draft | CobbleAsia", description: 'CobbleAsia competitive Pokémon auction platform' };
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getSession();
-  return <html lang="en"><body>{children}{user && !user.mustChangePassword && <><AppQuickNav isAdmin={user.role === 'admin'}/><ChatDock username={user.username} role={user.role}/></>}</body></html>;
+  return <html lang="en"><body>{user && !user.mustChangePassword ? <div className="app-shell"><AppQuickNav isAdmin={user.role === 'admin'}/><div className="app-main">{children}</div><ChatDock username={user.username} role={user.role}/></div> : children}</body></html>;
 }

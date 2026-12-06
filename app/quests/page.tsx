@@ -1,3 +1,18 @@
-import { redirect } from 'next/navigation';import { getSession } from '@/lib/auth';import { adminDb } from '@/lib/supabase-admin';
-export const dynamic='force-dynamic';
-export default async function Quests(){const u=await getSession();if(!u)redirect('/login');const {data}=await adminDb.from('quest_definitions').select('*').order('id');return <main className="min-h-screen grid-bg"><div className="mx-auto max-w-5xl px-6 py-10"><a href="/dashboard" className="text-sm text-cyan">← Dashboard</a><div className="eyebrow mt-6">ROUND 1 & 2</div><h1 className="mt-2 text-3xl font-black">Quest board</h1><p className="muted mt-2">Quest scoring is based on owned roster snapshots when each eligible round ends.</p><div className="mt-7 grid gap-3 sm:grid-cols-2">{(data||[]).map(q=><article className="panel p-5" key={q.id}><div className="flex justify-between"><span className="eyebrow">QUEST {String(q.id).padStart(2,'0')}</span><span className="text-xs font-bold text-cyan">{q.difficulty}</span></div><h2 className="mt-3 text-lg font-bold">{q.name}</h2><p className="muted mt-2 text-sm">{q.description}</p><div className="muted mt-4 text-xs">Round 1 · Round 2</div></article>)}</div></div></main>}
+import { redirect } from 'next/navigation';
+import { getSession } from '@/lib/auth';
+import LiveQuestBoard from './live-quest-board';
+
+export const dynamic = 'force-dynamic';
+
+export default async function Quests() {
+  const user = await getSession();
+  if (!user) redirect('/login');
+  if (user.mustChangePassword) redirect('/account/password');
+  return <main className="min-h-screen grid-bg"><div className="mx-auto max-w-5xl px-6 py-10">
+    <a href="/dashboard" className="text-sm text-cyan">← Dashboard</a>
+    <div className="eyebrow mt-6">LIVE ROUND TRACKER</div>
+    <h1 className="mt-2 text-3xl font-black">Quest board</h1>
+    <p className="muted mt-2">Your score and rank are recalculated from every approved player’s current roster. Changes appear automatically.</p>
+    <LiveQuestBoard initial={{ currentRound: 1, quests: [], evaluatedAt: new Date().toISOString() }} />
+  </div></main>;
+}

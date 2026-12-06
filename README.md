@@ -47,6 +47,7 @@ Run it separately for `SESSION_SECRET` and `CRON_SECRET`.
    - `supabase/migrations/0003_server_role_permissions.sql`
    - `supabase/migrations/0004_public_players_and_chat.sql`
    - `supabase/migrations/0005_realtime_and_admin_force_stop.sql`
+   - `supabase/migrations/0006_final_evolution_sales_admin.sql`
 4. Seed the first admin from the project directory. The script reads `.env.local`:
 
 ```powershell
@@ -118,7 +119,7 @@ npm run import:pokemon       # dry run: prints count and tier distribution
 npm run import:pokemon -- --apply  # upserts the pool into Supabase
 ```
 
-The importer reads Pokémon Showdown's Gen 9 Dex, filters out nonstandard/battle-only/Mega/Primal/Gigantamax entries, and calculates power as the sum of HP, Attack, Defense, Special Attack, Special Defense and Speed. The five tiers are quintile buckets over distinct BST values; identical BSTs always receive the same tier. Each entry receives two auto-generated factual clues (highest two base stats and designated ability), a type clue, and `hint_approved=true`. Review the preview before applying. The source package is Pokémon Showdown (`pokemon-showdown`, MIT-licensed); its data changes over time, so record the import date for the event.
+The importer reads Pokémon Showdown's Gen 9 Dex and includes **only final-stage evolutions and single-stage Pokémon** (`evos.length === 0`). It filters out nonstandard/battle-only/Mega/Primal/Gigantamax entries, and calculates power as the sum of HP, Attack, Defense, Special Attack, Special Defense and Speed. The five tiers are quintile buckets over distinct BST values; identical BSTs always receive the same tier. Each entry receives two auto-generated factual clues (highest two base stats and designated ability), a type clue, and `hint_approved=true`. Review the preview before applying. The source package is Pokémon Showdown (`pokemon-showdown`, MIT-licensed); its data changes over time, so record the import date for the event.
 
 ## Public player profiles and chat
 
@@ -131,6 +132,20 @@ After applying migration 0004 and running the importer with `--apply`, run `supa
 
 ## Live interface updates and admin controls
 
-Apply migration `0005_realtime_and_admin_force_stop.sql` after migrations `0001`–`0004`. It creates a narrowly scoped, safe Realtime event table for auction updates; it does not publish raw auction, player, roster, held-item, or chat tables. Auction clients subscribe to the safe event table, with a low-frequency refresh as a fallback if Realtime disconnects. Chat uses authenticated server polling so unauthenticated visitors cannot read player chat. The authenticated app shell keeps chat available as a persistent dock and provides quick navigation across the main event pages.
+Apply migration `0005_realtime_and_admin_force_stop.sql` after migrations `0001`–`0004`. It creates a narrowly scoped, safe Realtime event table for auction updates; it does not publish raw auction, player, roster, held-item, or chat tables. Auction clients subscribe to the safe event table, with a low-frequency refresh as a fallback if Realtime disconnects. Chat uses authenticated server polling so unauthenticated visitors cannot read player chat. The authenticated app shell has a persistent left-side navigation rail and a real right-side chat panel on desktop; on smaller screens the chat becomes a responsive side drawer.
 
 The admin control room includes **Force stop auction**. After confirmation, the server calls `admin_force_stop_auction`, which verifies the admin role, closes the active auction immediately, and invokes the same atomic settlement routine used by the scheduler. The highest valid bidder wins; an auction with no bids is marked skipped/unsold. The operation is recorded in the admin audit log.
+
+
+## Final-evolution pool, roster sales, admin roster tools, and live quests
+
+Apply `supabase/migrations/0006_final_evolution_sales_admin.sql` after migrations `0001`–`0005`. This migration fails closed by disabling the existing pool until it is refreshed. Then run the updated Showdown importer in dry-run mode and apply it:
+
+```powershell
+npm run import:pokemon
+npm run import:pokemon -- --apply
+```
+
+The importer is safe after auctions have started: it preserves auctioned/removed flags and existing auction/roster records, enables only verified final-stage and single-stage species, and retires all earlier evolution stages from future auctions. Do not skip the importer after migration 0006, or the next-auction function will correctly refuse to start.
+
+Players can sell any Pokémon in their own roster for 50% of its recorded purchase price (rounded down); held items are not refunded. Admins can add an available final-pool Pokémon to an approved player for 0 credits, subject to the six-slot limit, or delete any Pokémon from any player's roster without refund. Admin actions are audited. The Quest Board recalculates each approved player's current quest score, placement, top-three projected reward and leader comparison every five seconds while the page is visible.

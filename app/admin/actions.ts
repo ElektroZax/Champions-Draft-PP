@@ -16,3 +16,22 @@ export async function forceStopAuction(form: FormData) {
   if (error) throw new Error(error.message);
   revalidatePath('/admin'); revalidatePath('/auction'); revalidatePath('/dashboard');
 }
+
+export async function adminAddPokemon(form: FormData) {
+  const admin = await requireAdmin();
+  const playerId = String(form.get('playerId') || '');
+  const pokemonId = String(form.get('pokemonId') || '');
+  if (!/^[0-9a-f-]{36}$/i.test(playerId) || !/^[0-9a-f-]{36}$/i.test(pokemonId)) throw new Error('Select a valid player and Pokémon.');
+  const { error } = await adminDb.rpc('admin_add_pokemon', { p_admin_id: admin.id, p_player_id: playerId, p_pokemon_id: pokemonId });
+  if (error) throw new Error(error.message || 'Unable to add Pokémon.');
+  revalidatePath('/admin'); revalidatePath('/players'); revalidatePath('/roster'); revalidatePath('/dashboard'); revalidatePath('/quests');
+}
+
+export async function adminRemovePokemon(form: FormData) {
+  const admin = await requireAdmin();
+  const rosterId = String(form.get('rosterId') || '');
+  if (!/^[0-9a-f-]{36}$/i.test(rosterId)) throw new Error('Select a valid roster entry.');
+  const { error } = await adminDb.rpc('admin_remove_pokemon', { p_admin_id: admin.id, p_roster_id: rosterId });
+  if (error) throw new Error(error.message || 'Unable to remove Pokémon.');
+  revalidatePath('/admin'); revalidatePath('/players'); revalidatePath('/roster'); revalidatePath('/dashboard'); revalidatePath('/quests');
+}

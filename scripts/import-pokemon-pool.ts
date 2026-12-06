@@ -16,7 +16,7 @@ type Entry = {
   base_sp_attack: number; base_sp_defense: number; base_speed: number;
   designated_ability: string; assigned_power: number; tier: 'LOW'|'LOW/MED'|'MED'|'MED/HIGH'|'HIGH';
   hint_one: string; hint_two: string; hint: string; hint_approved: boolean;
-  revealed_type: string; legal_gen9_ag: boolean;
+  revealed_type: string; legal_gen9_ag: boolean; is_final_evolution: boolean;
 };
 const tierNames: Entry['tier'][] = ['LOW', 'LOW/MED', 'MED', 'MED/HIGH', 'HIGH'];
 
@@ -51,6 +51,7 @@ async function main() {
   const candidates = dex.species.all().filter((s: any) =>
     s.exists && s.gen <= 9 && s.isNonstandard == null && !s.battleOnly &&
     !s.isMega && !s.isPrimal && !s.isGigantamax &&
+    Array.isArray(s.evos) && s.evos.length === 0 &&
     Array.isArray(s.types) && s.types.length >= 1 &&
     s.baseStats && ['hp','atk','def','spa','spd','spe'].every(k => Number.isInteger(s.baseStats[k])) &&
     s.abilities && Object.keys(s.abilities).length > 0
@@ -104,11 +105,12 @@ async function main() {
       hint_approved: true,
       revealed_type: typeOne,
       legal_gen9_ag: true,
+      is_final_evolution: true,
     };
   });
 
   const counts = Object.fromEntries(tierNames.map(t => [t, entries.filter(e => e.tier === t).length]));
-  console.log(`Prepared ${entries.length} Gen 9 standard Pokémon/forms from Pokémon Showdown.`);
+  console.log(`Prepared ${entries.length} Gen 9 final-evolution and single-stage Pokémon/forms from Pokémon Showdown.`);
   console.log('Power formula: six base stats summed. Tier distribution:', counts);
   console.log('Examples:', entries.slice(0, 3).map(e => `${e.species_name} ${e.assigned_power} ${e.tier}`));
 
@@ -117,19 +119,27 @@ async function main() {
     return;
   }
 
-  const { count: auctionCount, error: auctionCountError } = await db.from('auctions').select('id', { count: 'exact', head: true });
-  if (auctionCountError) throw new Error(`Could not check existing auctions: ${auctionCountError.message}`);
-  if ((auctionCount || 0) > 0) {
-    throw new Error('Refusing to rebalance the Pokémon pool after auctions exist. Import and approve the pool before starting the event.');
-  }
-
+  // Safe to run even after auctions have started. Upserts intentionally omit
+  // auctioned and removed_from_pool so existing history/ownership flags survive.
   for (let i = 0; i < entries.length; i += 100) {
     const chunk = entries.slice(i, i + 100);
     const { error } = await db.from('pokemon_pool').upsert(chunk, { onConflict: 'showdown_id' });
     if (error) throw new Error(`Import failed at batch ${Math.floor(i / 100) + 1}: ${error.message}`);
     console.log(`Imported ${Math.min(i + chunk.length, entries.length)} / ${entries.length}`);
   }
-  console.log(`\nDone. Imported/updated ${entries.length} entries. Existing auctioned/removed flags are not included in the upsert and remain unchanged.`);
+
+  // Retire all pre-existing catalogue rows that are not in the final-stage set.
+  const finalIds = new Set(entries.map((entry) => entry.showdown_id));
+  const { data: catalogue, error: catalogueError } = await db.from('pokemon_pool').select('id,showdown_id');
+  if (catalogueError) throw new Error(`Could not verify imported catalogue: ${catalogueError.message}`);
+  const retiredIds = (catalogue || []).filter((row: { id: string; showdown_id: string }) => !finalIds.has(row.showdown_id)).map((row: { id: string }) => row.id);
+  for (let i = 0; i < retiredIds.length; i += 100) {
+    const { error } = await db.from('pokemon_pool')
+      .update({ legal_gen9_ag: false, is_final_evolution: false, removed_from_pool: true, updated_at: new Date().toISOString() })
+      .in('id', retiredIds.slice(i, i + 100));
+    if (error) throw new Error(`Could not retire non-final Pokémon: ${error.message}`);
+  }
+  console.log(`\nDone. ${entries.length} final-evolution/single-stage entries are enabled; ${retiredIds.length} non-final entries are retired. Auction history and roster ownership were preserved.`);
 }
 
 main().catch(error => { console.error(error); process.exit(1); });
