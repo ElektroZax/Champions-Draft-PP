@@ -1,0 +1,5 @@
+import { NextRequest,NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import { adminDb } from '@/lib/supabase-admin';
+import { bidSchema,assertSameOrigin } from '@/lib/validation';
+export async function POST(req:NextRequest){try{assertSameOrigin(req);const user=await getSession();if(!user||user.role!=='player')return NextResponse.json({error:'Unauthorized'},{status:401});const body=await req.json();const parsed=bidSchema.safeParse(body);if(!parsed.success)return NextResponse.json({error:'Invalid bid amount'},{status:400});const {data:auction,error:findError}=await adminDb.from('auctions').select('id').eq('status','active').maybeSingle();if(findError||!auction)return NextResponse.json({error:'No active auction'},{status:409});const {data,error}=await adminDb.rpc('place_bid',{p_player_id:user.id,p_auction_id:auction.id,p_amount:parsed.data.amount});if(error)return NextResponse.json({error:error.message},{status:409});return NextResponse.json({auction:data});}catch(e){return NextResponse.json({error:e instanceof Error?e.message:'Request failed'},{status:400});}}

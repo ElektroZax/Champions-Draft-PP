@@ -1,0 +1,11 @@
+'use server';
+import { redirect } from 'next/navigation';
+import { compare, hash } from 'bcryptjs';
+import { adminDb } from '@/lib/supabase-admin';
+import { createSession, destroySession, requireAdmin, requireUser } from '@/lib/auth';
+import { passwordSchema, usernameSchema } from '@/lib/validation';
+export async function registerAction(form:FormData){const username=usernameSchema.parse(form.get('username'));const password=passwordSchema.parse(form.get('password'));if(password!==form.get('confirm'))throw new Error('Passwords do not match');const {error}=await adminDb.from('players').insert({username, password_hash:await hash(password,12),role:'player',status:'pending',credits:0});if(error)throw new Error(error.code==='23505'?'Username already exists':'Registration failed');redirect('/login?registered=1');}
+export async function loginAction(form:FormData){const username=usernameSchema.parse(form.get('username'));const password=String(form.get('password')||'');const {data,error}=await adminDb.from('players').select('id,password_hash,status,role').eq('username',username).maybeSingle();if(error||!data||!(await compare(password,data.password_hash)))throw new Error('Invalid username or password');if(data.status!=='approved')throw new Error(data.status==='pending'?'Account awaiting admin approval':'Account is not active');await createSession(data.id);redirect('/dashboard');}
+export async function logoutAction(){await destroySession();redirect('/login');}
+export async function approvePlayerAction(form:FormData){const admin=await requireAdmin();const playerId=String(form.get('playerId'));const {error}=await adminDb.rpc('admin_approve_player',{p_admin_id:admin.id,p_player_id:playerId});if(error)throw error;}
+export async function changePasswordAction(form:FormData){const user=await requireUser();const oldPassword=String(form.get('oldPassword')||'');const newPassword=passwordSchema.parse(form.get('newPassword'));const {data}=await adminDb.from('players').select('password_hash').eq('id',user.id).single();if(!data||!(await compare(oldPassword,data.password_hash)))throw new Error('Current password is incorrect');const {error}=await adminDb.from('players').update({password_hash:await hash(newPassword,12),must_change_password:false}).eq('id',user.id);if(error)throw error;}
